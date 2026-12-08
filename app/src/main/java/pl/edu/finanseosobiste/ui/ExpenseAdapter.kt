@@ -47,7 +47,7 @@ class ExpenseAdapter(
                 else -> pl.edu.finanseosobiste.R.drawable.ic_mint_wallet
             })
             binding.root.setOnLongClickListener {
-                androidx.appcompat.app.AlertDialog.Builder(binding.root.context)
+                BudgetDialogBuilder(binding.root.context)
                     .setTitle(item.title).setItems(arrayOf(binding.root.context.getString(pl.edu.finanseosobiste.R.string.edit_purchase), binding.root.context.getString(pl.edu.finanseosobiste.R.string.btn_delete))) { _, which ->
                         if(which == 0) onEditClick(item) else onDeleteClick(item)
                     }.show()

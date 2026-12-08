@@ -26,8 +26,8 @@ object MintUi {
             color(context,R.attr.budgetTrackColor), androidx.core.graphics.ColorUtils.blendARGB(main,second,0.5f),
             androidx.core.graphics.ColorUtils.blendARGB(second,secondaryContainer(context),0.4f))
     }
-    fun money(amount: Double): String = java.text.NumberFormat.getNumberInstance(BudgetLimitCalculator.displayLocale).apply { minimumFractionDigits=0; maximumFractionDigits=2 }.format(amount) + " " + BudgetLimitCalculator.currencyCode
-    fun amountPair(context: Context, amount: Double, target: Double, large: Int, small: Int): SpannableString {
+    fun money(amount: Long): String = java.text.NumberFormat.getNumberInstance(BudgetLimitCalculator.displayLocale).apply { minimumFractionDigits=0; maximumFractionDigits=2 }.format(pl.edu.finanseosobiste.util.Money.decimal(amount)) + " " + BudgetLimitCalculator.currencyCode
+    fun amountPair(context: Context, amount: Long, target: Long, large: Int, small: Int): SpannableString {
         val first = money(amount)
         val text = SpannableString(first + " / " + money(target))
         text.setSpan(AbsoluteSizeSpan(large,true),0,first.lastIndexOf(" "),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

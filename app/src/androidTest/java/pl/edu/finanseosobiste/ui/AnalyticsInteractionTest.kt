@@ -28,7 +28,7 @@ class AnalyticsInteractionTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         val snapshot = java.io.ByteArrayOutputStream().also { DataFiles.backup(context,it) }.toByteArray()
-        AppSettings.preferences(context).edit().putString("language","en").commit()
+        AppSettings.preferences(context).edit().putBoolean("professor_v2_seen",true).putString("language","en").commit()
         val room = pl.edu.finanseosobiste.data.AppDatabase.getInstance(context)
         val sql = room.openHelper.writableDatabase
         val month = YearMonth.now()
@@ -50,6 +50,16 @@ class AnalyticsInteractionTest {
                     image.recycle()
                 }
                 onView(withId(R.id.previousMonth)).perform(click())
+                val currentLabel=month.format(DateTimeFormatter.ofPattern("MMMM yyyy",Locale.ENGLISH))
+                var chartReady=false
+                for(i in 0..199) {
+                    scenario.onActivity { activity -> chartReady=activity.findViewById<android.widget.TextView>(R.id.monthlySelection).text.startsWith(currentLabel) && activity.findViewById<BarChart>(R.id.monthlyChart).isEnabled }
+                    if(chartReady) break
+                    Thread.sleep(25)
+                }
+                var state=""
+                scenario.onActivity { activity -> state="header="+activity.findViewById<android.widget.TextView>(R.id.chartMonth).text+", selection="+activity.findViewById<android.widget.TextView>(R.id.monthlySelection).text+", enabled="+activity.findViewById<BarChart>(R.id.monthlyChart).isEnabled+", expected="+currentLabel }
+                assertTrue("Wait for the selected month's Room query: $state",chartReady)
                 onView(withId(R.id.monthlyChart)).perform(scrollTo())
                 fun tapMonth(index: Int) {
                     onView(withId(R.id.monthlyChart)).perform(GeneralClickAction(Tap.SINGLE, { view ->

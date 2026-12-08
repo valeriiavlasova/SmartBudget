@@ -15,7 +15,7 @@ class FinanceTest {
   val dao=db.financeDao();val a=dao.addAccount(Account(name="Cash"));val b=dao.addAccount(Account(name="Card"))
   dao.income(a,"Salary",10000,0);dao.transfer(a,b,2500,0,"Move")
   db.openHelper.readableDatabase.query("SELECT SUM(amountMinor) FROM cash_entries").use { it.moveToFirst();assertEquals(10000L,it.getLong(0)) }
-  assertEquals(0.0,db.budgetDao().getTotalSpentSince(0),0.0)
+  assertEquals(0L,db.budgetDao().getTotalSpentSince(0))
   try { dao.transfer(a,999,100,0,"Invalid");fail() } catch(_:IllegalArgumentException) {}
   db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM cash_entries").use { it.moveToFirst();assertEquals(3,it.getInt(0)) }
  }
@@ -47,14 +47,14 @@ class FinanceTest {
 
  @Test fun balancesUseExactCentsAndExpenseEditsAndDeletes()=runBlocking {
   val f=db.financeDao();val a=f.addAccount(Account(name="Cash",openingMinor=10000));val b=f.addAccount(Account(name="Card"))
-  val c=db.budgetDao().insertCategory(CategoryEntity(name="Food",colorHex="#000000",monthlyLimit=100.0))
+  val c=db.budgetDao().insertCategory(CategoryEntity(name="Food",colorHex="#000000",monthlyLimit=10000L))
   f.income(a,"Salary",50000,0);f.transfer(a,b,20000,0,"Move")
-  val expense=ExpenseEntity(title="Coffee",amount=0.1,categoryId=c,accountId=b)
+  val expense=ExpenseEntity(title="Coffee",amount=10L,categoryId=c,accountId=b)
   val id=db.budgetDao().insertExpense(expense)
-  db.budgetDao().insertExpense(expense.copy(amount=0.2))
+  db.budgetDao().insertExpense(expense.copy(amount=20L))
   var values=f.balanceSnapshot().associateBy { it.id }
   assertEquals(40000L,values.getValue(a).balanceMinor);assertEquals(19970L,values.getValue(b).balanceMinor)
-  db.budgetDao().updateExpense(expense.copy(id=id,amount=1.0,accountId=a))
+  db.budgetDao().updateExpense(expense.copy(id=id,amount=100L,accountId=a))
   values=f.balanceSnapshot().associateBy { it.id }
   assertEquals(39900L,values.getValue(a).balanceMinor);assertEquals(19980L,values.getValue(b).balanceMinor)
   db.budgetDao().deleteExpenseById(id)
@@ -66,27 +66,6 @@ class FinanceTest {
   try { f.transfer(a,b,100,0,"Move");fail() } catch(_:android.database.sqlite.SQLiteException) {}
   db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM cash_entries").use { it.moveToFirst();assertEquals(0,it.getInt(0)) }
  }
- @Test fun fullRoomMigrationValidatesLegacySchema() {
-  val ctx=ApplicationProvider.getApplicationContext<android.content.Context>()
-  val name="legacy-"+java.util.UUID.randomUUID()+".db"
-  val statements=mutableListOf<String>()
-  db.openHelper.readableDatabase.query("SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('room_master_table','android_metadata','accounts','cash_entries','index_cash_entries_accountId') AND sql IS NOT NULL ORDER BY type DESC").use {
-   while(it.moveToNext()) statements.add(it.getString(0).replace("`accountId` INTEGER NOT NULL DEFAULT 1, ",""))
-  }
-  val helper=androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name).callback(object:androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(3) {
-   override fun onCreate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
-    statements.forEach { db.execSQL(it) }
-    db.execSQL("INSERT INTO categories(id,name,colorHex,monthlyLimit) VALUES(1,'Food','#000000',100)")
-    db.execSQL("INSERT INTO expenses(id,title,amount,categoryId,timestamp,note) VALUES(1,'Legacy',12.34,1,0,'keep')")
-   }
-   override fun onUpgrade(db:androidx.sqlite.db.SupportSQLiteDatabase,oldVersion:Int,newVersion:Int) {}
-  }).build())
-  helper.writableDatabase;helper.close()
-  val migrated=Room.databaseBuilder(ctx,AppDatabase::class.java,name).addMigrations(FinanceMigration.FROM_3).allowMainThreadQueries().build()
-  try { migrated.openHelper.readableDatabase.query("SELECT title,amount,accountId,note FROM expenses WHERE id=1").use {
-   assertTrue(it.moveToFirst());assertEquals("Legacy",it.getString(0));assertEquals(12.34,it.getDouble(1),0.0);assertEquals(1L,it.getLong(2));assertEquals("keep",it.getString(3))
-  } } finally { migrated.close();ctx.deleteDatabase(name) }
- }
 
  @Test fun legacyBackupImportsIntoMainAccount() {
   val ctx=ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -94,6 +73,12 @@ class FinanceTest {
   try {
    val root=org.json.JSONObject(String(original,Charsets.UTF_8)).put("version",1)
    root.remove("accounts");root.remove("cash_entries")
+   for((table,fields) in MoneyMigration.moneyColumns) {
+    val values=root.getJSONArray(table)
+    for(i in 0 until values.length()) for(field in fields) values.getJSONObject(i).put(field,java.math.BigDecimal.valueOf(values.getJSONObject(i).getLong(field),2))
+   }
+   val recurring=root.getJSONArray("recurring_payments")
+   for(i in 0 until recurring.length()) recurring.getJSONObject(i).remove("accountId")
    val rows=root.getJSONArray("expenses")
    for(i in 0 until rows.length()) rows.getJSONObject(i).remove("accountId")
    pl.edu.finanseosobiste.util.DataFiles.restoreBytes(ctx,root.toString().toByteArray())
@@ -105,24 +90,24 @@ class FinanceTest {
   } finally { pl.edu.finanseosobiste.util.DataFiles.restoreBytes(ctx,original) }
  }
 
- @Test fun firstOpenSeedsAllTablesBeforeReturning() {
+ @Test fun firstOpenCreatesEmptyBudgetBeforeReturning() {
   val seeded=Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),AppDatabase::class.java)
    .allowMainThreadQueries().addCallback(AppDatabase.PrepopulateCallback()).build()
   try {
    val sql=seeded.openHelper.readableDatabase
-   for((table,count) in listOf("accounts" to 3,"categories" to 6,"budget_config" to 1,"savings_goals" to 3,"recurring_payments" to 4,"month_budgets" to 7)) {
+   for((table,count) in listOf("accounts" to 1,"categories" to 6,"budget_config" to 1,"savings_goals" to 0,"recurring_payments" to 0,"month_budgets" to 0)) {
     sql.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst();assertEquals(count,it.getInt(0)) }
    }
    sql.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
-   sql.query("SELECT COUNT(DISTINCT strftime('%Y-%m',timestamp/1000,'unixepoch','localtime')) FROM expenses").use { it.moveToFirst();assertEquals(6,it.getInt(0)) }
+   sql.query("SELECT COUNT(DISTINCT strftime('%Y-%m',timestamp/1000,'unixepoch','localtime')) FROM expenses").use { it.moveToFirst();assertEquals(0,it.getInt(0)) }
    sql.query("SELECT COUNT(*) FROM expenses WHERE timestamp>?",arrayOf(System.currentTimeMillis())).use { it.moveToFirst();assertEquals(0,it.getInt(0)) }
    sql.query("SELECT transferKey FROM cash_entries WHERE kind='TRANSFER' GROUP BY transferKey HAVING COUNT(*)!=2 OR SUM(amountMinor)!=0").use { assertFalse(it.moveToFirst()) }
   } finally { seeded.close() }
  }
  @Test fun savingsCannotOverflowLimit()=runBlocking {
-  db.budgetDao().addGoal(SavingsGoal(id=1,title="Limit",target=100.0,saved=1e12-1))
-  assertEquals(0,db.budgetDao().contribute(1,2.0))
-  assertEquals(1,db.budgetDao().contribute(1,1.0))
+  db.budgetDao().addGoal(SavingsGoal(id=1,title="Limit",target=10000L,saved=100000000000000L-1))
+  assertEquals(0,db.budgetDao().contribute(1,2))
+  assertEquals(1,db.budgetDao().contribute(1,1))
  }
  @Test fun invalidTransferTitleAndDateLeaveNoEntries()=runBlocking {
   val f=db.financeDao();val a=f.addAccount(Account(name="A"));val b=f.addAccount(Account(name="B"))

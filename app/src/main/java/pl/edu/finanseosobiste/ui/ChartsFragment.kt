@@ -27,7 +27,7 @@ class ChartsFragment : Fragment() {
     private var _binding: FragmentChartsBinding? = null
     private val binding get() = _binding!!
 
-    private val viewModel: BudgetViewModel by activityViewModels()
+    private val viewModel: BudgetViewModel by activityViewModels { AppViewModelFactory.from(requireContext()) }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -50,16 +50,16 @@ class ChartsFragment : Fragment() {
         binding.previousMonth.setOnClickListener { viewModel.selectedMonth.value = viewModel.selectedMonth.value!!.minusMonths(1) }
         binding.nextMonth.setOnClickListener { viewModel.selectedMonth.value = viewModel.selectedMonth.value!!.plusMonths(1) }
         viewModel.selectedMonth.observe(viewLifecycleOwner) { month ->
-            binding.chartMonth.text = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", resources.configuration.locales[0]))
+            binding.chartMonth.text = month.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", resources.configuration.locales[0]))
         }
         binding.moreAnalytics.setOnClickListener { binding.advancedAnalytics.visibility = if(binding.advancedAnalytics.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         viewModel.history.observe(viewLifecycleOwner) { updateSelectedCategories() }
         viewModel.allCategories.observe(viewLifecycleOwner) { updateSelectedCategories() }
-        viewModel.chartExpenses.observe(viewLifecycleOwner) { rows ->
-            val selected = viewModel.selectedMonth.value ?: java.time.YearMonth.now()
+        viewModel.chartExpenses.observe(viewLifecycleOwner) { (selected, rows) ->
+            if(selected != viewModel.selectedMonth.value) return@observe
             val months = (5 downTo 0).map { selected.minusMonths(it.toLong()) }
             val totals = rows.groupBy { java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.timestamp).atZone(java.time.ZoneId.systemDefault())) }
-            val entries = months.mapIndexed { index, month -> BarEntry(index.toFloat(), totals[month].orEmpty().sumOf { it.amount }.toFloat()) }
+            val entries = months.mapIndexed { index, month -> BarEntry(index.toFloat(), pl.edu.finanseosobiste.util.Money.decimal(totals[month].orEmpty().sumOf { it.amount }).toFloat(),totals[month].orEmpty().sumOf { it.amount }) }
             var selectedIndex = months.lastIndex
             val set = BarDataSet(entries, "").apply {
                 colors = months.map { if(it == selected) MintUi.palette(requireContext())[0] else MintUi.secondaryContainer(requireContext()) }
@@ -75,8 +75,10 @@ class ChartsFragment : Fragment() {
                 axisLeft.textSize = 10f
                 xAxis.position = XAxis.XAxisPosition.BOTTOM; xAxis.setDrawGridLines(false); xAxis.setDrawAxisLine(false)
                 xAxis.granularity = 1f; xAxis.textSize = 11f; xAxis.textColor = androidx.core.content.ContextCompat.getColor(context,R.color.text_secondary)
-                xAxis.valueFormatter = IndexAxisValueFormatter(months.map { it.format(java.time.format.DateTimeFormatter.ofPattern("MMM", resources.configuration.locales[0])) })
+                xAxis.valueFormatter = IndexAxisValueFormatter(months.map { it.format(java.time.format.DateTimeFormatter.ofPattern("LLL", resources.configuration.locales[0])) })
                 data = BarData(set).apply { barWidth = 0.62f }
+                setHighlightPerTapEnabled(false)
+                axisLeft.valueFormatter=localizedAxis()
                 val mintRenderer = MintBarRenderer(this, animator, viewPortHandler)
                 renderer = mintRenderer
                 fun showMonth(index: Int) {
@@ -84,7 +86,7 @@ class ChartsFragment : Fragment() {
                     mintRenderer.selectedIndex = selectedIndex
                     set.colors = months.indices.map { if (it == selectedIndex) MintUi.primary(context) else MintUi.secondaryContainer(context) }
                     binding.monthlySelection.text = getString(R.string.month_spending_value,
-                        months[selectedIndex].format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", resources.configuration.locales[0])),
+                        months[selectedIndex].format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", resources.configuration.locales[0])),
                         MintUi.money(totals[months[selectedIndex]].orEmpty().sumOf { it.amount }))
                     invalidate()
                 }
@@ -96,7 +98,7 @@ class ChartsFragment : Fragment() {
                 })
                 onChartGestureListener = object : com.github.mikephil.charting.listener.OnChartGestureListener {
                     override fun onChartSingleTapped(e: android.view.MotionEvent) {
-                        if (!viewPortHandler.isInBounds(e.x, e.y)) return
+                        if (selected != viewModel.selectedMonth.value || !viewPortHandler.isInBounds(e.x, e.y)) return
                         val point = getTransformer(com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT).getValuesByTouchPoint(e.x, e.y)
                         showMonth(point.x.roundToInt())
                         com.github.mikephil.charting.utils.MPPointD.recycleInstance(point)
@@ -137,7 +139,8 @@ class ChartsFragment : Fragment() {
             transparentCircleRadius = 64f
             setEntryLabelColor(Color.DKGRAY)
             setEntryLabelTextSize(11f)
-            setNoDataText(getString(R.string.no_chart_data))
+            setNoDataText("")
+            setNoDataTextColor(androidx.core.content.ContextCompat.getColor(context,R.color.text_secondary))
             legend.apply {
                 verticalAlignment = Legend.LegendVerticalAlignment.BOTTOM
                 horizontalAlignment = Legend.LegendHorizontalAlignment.CENTER
@@ -157,6 +160,7 @@ class ChartsFragment : Fragment() {
             setDrawGridBackground(false)
             setDrawBarShadow(false)
             setNoDataText(getString(R.string.no_chart_data))
+            setNoDataTextColor(androidx.core.content.ContextCompat.getColor(context,R.color.text_secondary))
 
             xAxis.apply {
                 position = XAxis.XAxisPosition.BOTTOM
@@ -180,12 +184,13 @@ class ChartsFragment : Fragment() {
                 getTransformer(com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT),
                 this, resources.displayMetrics.density))
             axisLeft.setLabelCount(4, false)
+            axisLeft.valueFormatter=localizedAxis()
         }
     }
 
     private fun updatePieChart(summaries: List<CategoryExpenseSummary>) {
         binding.pieLegend.removeAllViews()
-        val activeCategories = summaries.filter { it.totalSpent > 0.0 }.sortedBy { it.categoryId }
+        val activeCategories = summaries.filter { it.totalSpent > 0L }.sortedBy { it.categoryId }
         binding.categoryChartEmpty.visibility = if (activeCategories.isEmpty()) View.VISIBLE else View.GONE
         binding.categoryChartContent.visibility = if (activeCategories.isEmpty()) View.GONE else View.VISIBLE
         if (activeCategories.isEmpty()) {
@@ -198,7 +203,7 @@ class ChartsFragment : Fragment() {
         val colors = ArrayList<Int>()
 
         for ((index, summary) in activeCategories.withIndex()) {
-            entries.add(PieEntry(summary.totalSpent.toFloat(), AppSettings.category(requireContext(), summary.categoryName)))
+            entries.add(PieEntry(pl.edu.finanseosobiste.util.Money.decimal(summary.totalSpent).toFloat(), AppSettings.category(requireContext(), summary.categoryName), summary.totalSpent))
             val color = MintUi.palette(requireContext())[index % MintUi.palette(requireContext()).size]
             colors.add(color)
             val row = android.widget.LinearLayout(requireContext()).apply {
@@ -215,7 +220,7 @@ class ChartsFragment : Fragment() {
             }
             row.addView(label,android.widget.LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=(4*resources.displayMetrics.density).toInt() })
             row.addView(android.widget.TextView(requireContext()).apply {
-                text = MintUi.money(summary.totalSpent) + "  " + (summary.totalSpent / activeCategories.sumOf { it.totalSpent } * 100).roundToInt() + "%"
+                text = MintUi.money(summary.totalSpent) + "  " + pl.edu.finanseosobiste.util.Money.percent(summary.totalSpent,activeCategories.sumOf { it.totalSpent }) + "%"
                 textSize=10f; setTextColor(androidx.core.content.ContextCompat.getColor(context,R.color.text_primary))
             })
             binding.pieLegend.addView(row)
@@ -240,7 +245,7 @@ class ChartsFragment : Fragment() {
             setOnChartValueSelectedListener(object : com.github.mikephil.charting.listener.OnChartValueSelectedListener {
                 override fun onValueSelected(e: com.github.mikephil.charting.data.Entry?, h: com.github.mikephil.charting.highlight.Highlight?) {
                     val entry = e as? PieEntry ?: return
-                    centerText = entry.label + "\n" + MintUi.money(entry.value.toDouble())
+                    centerText = entry.label + "\n" + MintUi.money(entry.data as Long)
                 }
                 override fun onNothingSelected() { centerText = total }
             })
@@ -263,8 +268,8 @@ class ChartsFragment : Fragment() {
         val labels = ArrayList<String>()
 
         summaries.forEachIndexed { index, summary ->
-            spentEntries.add(BarEntry(index.toFloat(), summary.totalSpent.toFloat()))
-            limitEntries.add(BarEntry(index.toFloat(), summary.monthlyLimit.toFloat()))
+            spentEntries.add(BarEntry(index.toFloat(), pl.edu.finanseosobiste.util.Money.decimal(summary.totalSpent).toFloat()))
+            limitEntries.add(BarEntry(index.toFloat(), pl.edu.finanseosobiste.util.Money.decimal(summary.monthlyLimit).toFloat()))
             labels.add(AppSettings.category(requireContext(), summary.categoryName))
         }
 
@@ -302,7 +307,13 @@ class ChartsFragment : Fragment() {
     }
 
     private var goals: List<pl.edu.finanseosobiste.data.SavingsGoal> = emptyList()
+    private fun localizedAxis()=object:com.github.mikephil.charting.formatter.ValueFormatter() {
+        private val format=java.text.NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply { maximumFractionDigits=0 }
+        override fun getFormattedValue(value: Float): String = format.format(value)
+    }
     private fun setupSavings() {
+        binding.forecastChart.setNoDataText(getString(R.string.empty_plans))
+        binding.forecastChart.setNoDataTextColor(androidx.core.content.ContextCompat.getColor(requireContext(),R.color.text_secondary))
         viewModel.savingsGoals.observe(viewLifecycleOwner) { items ->
             goals = items
             binding.goalSpinner.adapter = android.widget.ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, items.map { "🎯 " + it.title })
@@ -318,26 +329,27 @@ class ChartsFragment : Fragment() {
     private fun renderSavings() {
         val goal = goals.getOrNull(binding.goalSpinner.selectedItemPosition)
         if (goal == null) { binding.forecastChart.clear(); binding.forecastSummary.setText(R.string.empty_plans); return }
-        val contribution = binding.forecastIncome.text.toString().replace(',', '.').toDoubleOrNull()
-        if (contribution == null || !contribution.isFinite() || contribution < 0 || contribution > 1e12) { binding.forecastIncome.error=getString(R.string.forecast_invalid); return }
-        AppSettings.preferences(requireContext()).edit().putString("savings_contribution", contribution.toString()).apply()
+        val contribution = pl.edu.finanseosobiste.util.Money.parseOrNull(binding.forecastIncome.text.toString(),true)
+        if (contribution == null) { binding.forecastIncome.error=getString(R.string.forecast_invalid); return }
+        AppSettings.preferences(requireContext()).edit().putString("savings_contribution", pl.edu.finanseosobiste.util.Money.input(contribution)).apply()
         val line = com.github.mikephil.charting.data.LineDataSet((0..12).map {
-            com.github.mikephil.charting.data.Entry(it.toFloat(), (goal.saved + contribution * it).toFloat())
+            com.github.mikephil.charting.data.Entry(it.toFloat(), pl.edu.finanseosobiste.util.Money.decimal(Math.addExact(goal.saved,Math.multiplyExact(contribution,it.toLong()))).toFloat())
         }, goal.title).apply { color=com.google.android.material.color.MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorPrimary); lineWidth=3f; setDrawValues(false); setDrawCircles(false) }
         binding.forecastChart.apply {
             description.isEnabled=false; axisRight.isEnabled=false; legend.isEnabled=false
+            axisLeft.valueFormatter=localizedAxis()
             val ink=androidx.core.content.ContextCompat.getColor(context,R.color.text_primary)
             xAxis.textColor=ink; axisLeft.textColor=ink
             xAxis.position=XAxis.XAxisPosition.BOTTOM; xAxis.granularity=1f; xAxis.setLabelCount(4,false)
             xAxis.valueFormatter=object : com.github.mikephil.charting.formatter.ValueFormatter() {
                 override fun getFormattedValue(value: Float): String = java.time.YearMonth.now().plusMonths(value.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("MMM yy", resources.configuration.locales[0]))
             }
-            axisLeft.axisMinimum=0f; axisLeft.axisMaximum=(maxOf(goal.target, goal.saved + contribution*12, 1.0)*1.1).toFloat()
+            axisLeft.axisMinimum=0f; axisLeft.axisMaximum=(pl.edu.finanseosobiste.util.Money.decimal(maxOf(goal.target,Math.addExact(goal.saved,Math.multiplyExact(contribution,12L)),1L)).toFloat()*1.1f)
             axisLeft.removeAllLimitLines()
-            axisLeft.addLimitLine(com.github.mikephil.charting.components.LimitLine(goal.target.toFloat()).apply { lineColor=ink; enableDashedLine(8f,4f,0f) })
+            axisLeft.addLimitLine(com.github.mikephil.charting.components.LimitLine(pl.edu.finanseosobiste.util.Money.decimal(goal.target).toFloat()).apply { lineColor=ink; enableDashedLine(8f,4f,0f) })
             data=com.github.mikephil.charting.data.LineData(line); invalidate()
         }
-        binding.forecastSummary.text=getString(R.string.goal_forecast_result, MintUi.money(goal.saved + contribution*12), MintUi.money(goal.target))
+        binding.forecastSummary.text=getString(R.string.goal_forecast_result, MintUi.money(Math.addExact(goal.saved,Math.multiplyExact(contribution,12L))), MintUi.money(goal.target))
     }
 
     override fun onDestroyView() {

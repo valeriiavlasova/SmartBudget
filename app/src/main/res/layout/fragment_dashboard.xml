@@ -3,7 +3,7 @@
 <TextView style="@style/Mint.Heading" android:text="@string/mint_expenses"/>
 <TextView style="@style/Mint.Subtitle" android:text="@string/mint_expenses_help"/>
 <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="16dp" android:background="@drawable/mint_search" android:gravity="center_vertical">
-<ImageButton android:id="@+id/previousMonth" style="@style/Mint.IconButton" android:rotation="180" android:src="@drawable/ic_mint_chevron" android:contentDescription="@string/mint_previous_month"/>
+<ImageButton android:id="@+id/previousMonth" style="@style/Mint.IconButton" android:src="@drawable/ic_mint_chevron_left" android:contentDescription="@string/mint_previous_month"/>
 <com.google.android.material.button.MaterialButton android:id="@+id/btnMonth" style="@style/Widget.Material3.Button.TextButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/text_primary" android:insetTop="0dp" android:insetBottom="0dp" app:icon="@drawable/ic_mint_calendar" app:iconGravity="textStart" app:iconSize="18dp"/>
 <ImageButton android:id="@+id/nextMonth" style="@style/Mint.IconButton" android:src="@drawable/ic_mint_chevron" android:contentDescription="@string/mint_next_month"/>
 </LinearLayout>

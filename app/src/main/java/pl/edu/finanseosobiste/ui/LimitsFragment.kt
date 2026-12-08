@@ -19,7 +19,7 @@ class LimitsFragment : Fragment() {
     private var _binding: FragmentLimitsBinding? = null
     private val binding get() = _binding!!
 
-    private val viewModel: BudgetViewModel by activityViewModels()
+    private val viewModel: BudgetViewModel by activityViewModels { AppViewModelFactory.from(requireContext()) }
     private lateinit var categoryLimitAdapter: CategoryLimitAdapter
 
     private val paletteColors = listOf(
@@ -49,6 +49,11 @@ class LimitsFragment : Fragment() {
 
         viewModel.categorySummaries.observe(viewLifecycleOwner) { summaries ->
             categoryLimitAdapter.submitList(summaries)
+            if(!viewModel.drafts.showing) {
+                val key=viewModel.drafts.key
+                if(key=="category") showAddCategoryDialog()
+                else if(key?.startsWith("limit:")==true) summaries.firstOrNull { it.categoryId==key.substringAfter(":").toLongOrNull() }?.let { showEditCategoryLimitDialog(it) }
+            }
         }
 
         binding.btnAddCategory.setOnClickListener {
@@ -59,58 +64,27 @@ class LimitsFragment : Fragment() {
     private fun showEditCategoryLimitDialog(summary: CategoryExpenseSummary) {
         val dialogBinding = DialogEditLimitBinding.inflate(layoutInflater)
         dialogBinding.tilCategoryName.visibility = View.GONE
-        dialogBinding.etMonthlyLimit.setText(summary.monthlyLimit.toString())
+        dialogBinding.etMonthlyLimit.setText(pl.edu.finanseosobiste.util.Money.input(summary.monthlyLimit))
 
-        AlertDialog.Builder(requireContext())
-            .setTitle("${getString(R.string.dialog_edit_limit_title)}: ${AppSettings.category(requireContext(), summary.categoryName)}")
-            .setView(dialogBinding.root)
-            .setPositiveButton(R.string.btn_save) { _, _ ->
-                val limitText = dialogBinding.etMonthlyLimit.text?.toString().orEmpty()
-                val newLimit = limitText.replace(',', '.').toDoubleOrNull()
-                if (newLimit != null && newLimit.isFinite() && newLimit > 0.0 && newLimit<=1e12) {
-                    viewModel.updateCategoryLimit(summary.categoryId, newLimit)
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.limit_updated, AppSettings.category(requireContext(), summary.categoryName)),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.invalid_limit),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-            .setNegativeButton(R.string.btn_cancel, null)
-            .show()
+        val dialog=BudgetDialogBuilder(requireContext()).setTitle("${getString(R.string.dialog_edit_limit_title)}: ${AppSettings.category(requireContext(),summary.categoryName)}")
+            .setView(dialogBinding.root).setPositiveButton(R.string.btn_save,null).setNegativeButton(R.string.btn_cancel,null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val amount=pl.edu.finanseosobiste.util.Money.parseOrNull(dialogBinding.etMonthlyLimit.text.toString())
+            if(amount==null) dialogBinding.etMonthlyLimit.error=getString(R.string.invalid_limit)
+            else dialog.saveWhenConfirmed(viewLifecycleOwner,viewModel.updateCategoryLimit(summary.categoryId,amount))
+        } };viewModel.drafts.attach("limit:${summary.categoryId}",dialog,dialogBinding.root,viewLifecycleOwner);dialog.show()
     }
-
     private fun showAddCategoryDialog() {
-        val dialogBinding = DialogEditLimitBinding.inflate(layoutInflater)
-        dialogBinding.tilCategoryName.visibility = View.VISIBLE
-
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.dialog_add_category_title)
-            .setView(dialogBinding.root)
-            .setPositiveButton(R.string.btn_save) { _, _ ->
-                val name = dialogBinding.etCategoryName.text?.toString().orEmpty().trim()
-                val limitText = dialogBinding.etMonthlyLimit.text?.toString().orEmpty()
-                val limit = limitText.replace(',', '.').toDoubleOrNull()
-
-                if (name.isNotEmpty() && limit != null && limit.isFinite() && limit > 0.0 && limit<=1e12) {
-                    val colorHex = paletteColors.random()
-                    viewModel.addCategory(name, limit, colorHex)
-                } else {
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.invalid_category),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-            .setNegativeButton(R.string.btn_cancel, null)
-            .show()
+        val fields=DialogEditLimitBinding.inflate(layoutInflater)
+        val dialog=BudgetDialogBuilder(requireContext()).setTitle(R.string.dialog_add_category_title).setView(fields.root)
+            .setPositiveButton(R.string.btn_save,null).setNegativeButton(R.string.btn_cancel,null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name=fields.etCategoryName.text.toString().trim()
+            val amount=pl.edu.finanseosobiste.util.Money.parseOrNull(fields.etMonthlyLimit.text.toString())
+            if(name.isBlank()) fields.etCategoryName.error=getString(R.string.invalid_category)
+            else if(amount==null) fields.etMonthlyLimit.error=getString(R.string.invalid_limit)
+            else dialog.saveWhenConfirmed(viewLifecycleOwner,viewModel.addCategory(name,amount,paletteColors.random()))
+        } };viewModel.drafts.attach("category",dialog,fields.root,viewLifecycleOwner);dialog.show()
     }
 
     override fun onDestroyView() {

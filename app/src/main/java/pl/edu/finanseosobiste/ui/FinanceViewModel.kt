@@ -1,24 +1,31 @@
 package pl.edu.finanseosobiste.ui
 
-import android.app.Application
 import androidx.lifecycle.*
 import kotlinx.coroutines.*
 import pl.edu.finanseosobiste.data.*
-import pl.edu.finanseosobiste.util.Money
+import pl.edu.finanseosobiste.R
 
-class FinanceViewModel(app:Application):AndroidViewModel(app) {
-    private val dao=AppDatabase.getInstance(app).financeDao()
-    val accounts=dao.accounts();val balances=dao.balances();val entries=dao.entries()
+class FinanceViewModel(private val repository: FinanceRepository,private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO):ViewModel() {
+    val accounts=repository.accounts
+    val balances=repository.balances
+    val entries=repository.entries
+    val savingsGoals=repository.savingsGoals
     val message=MutableLiveData<Int?>()
-    private val notifications=pl.edu.finanseosobiste.notifications.NotificationHelper(app)
-    fun action(block:suspend ()->Unit) { viewModelScope.launch {
-        try { withContext(Dispatchers.IO) { block() };message.value=pl.edu.finanseosobiste.R.string.saved_success }
+    var onSaved: (() -> Unit)?=null
+    val busy=MutableLiveData(false)
+    private fun action(block:suspend ()->Unit):Deferred<Boolean> = viewModelScope.async {
+        if(busy.value==true) return@async false
+        busy.value=true
+        try { withContext(ioDispatcher) { block() };message.value=R.string.saved_success;onSaved?.invoke();true }
         catch(e:CancellationException) { throw e }
-        catch(_:Exception) { message.value=pl.edu.finanseosobiste.R.string.save_error }
-    } }
-    fun addAccount(name:String,opening:Long)=action { require(name.isNotBlank() && opening in 0..Money.MAX_MINOR);dao.addAccount(Account(name=name.trim(),openingMinor=opening)) }
-    fun editAccount(account:Account)=action { require(account.name.isNotBlank() && account.openingMinor in 0..Money.MAX_MINOR);require(dao.updateAccount(account)>0) }
-    fun income(id:Long,title:String,amount:Long,date:Long)=action { dao.income(id,title,amount,date);notifications.sendMoneyEvent(pl.edu.finanseosobiste.notifications.MoneyEvent.INCOME_RECORDED,title,amount/100.0) }
-    fun transfer(from:Long,to:Long,amount:Long,date:Long,title:String)=action { dao.transfer(from,to,amount,date,title);notifications.sendMoneyEvent(pl.edu.finanseosobiste.notifications.MoneyEvent.TRANSFER_RECORDED,title,amount/100.0) }
-    fun remove(entry:CashEntry)=action { if(entry.kind=="INCOME") dao.deleteIncome(entry.id) else dao.deleteTransfer(entry.transferKey) }
+        catch(e:FinanceRuleException) { message.value=if(e.rule==FinanceRule.NOT_FOUND) R.string.record_not_found else R.string.save_error;false }
+        catch(_:Exception) { message.value=R.string.save_error;false }
+        finally { busy.value=false }
+    }
+    fun addAccount(name:String,opening:Long)=action { repository.addAccount(name,opening) }
+    fun editAccount(account:Account)=action { repository.updateAccount(account) }
+    fun income(id:Long,title:String,amount:Long,date:Long)=action { repository.income(id,title,amount,date) }
+    fun transfer(from:Long,to:Long,amount:Long,date:Long,title:String)=action { repository.transfer(from,to,amount,date,title) }
+    fun editEntry(id:Long,title:String,amount:Long,from:Long,to:Long?,timestamp:Long)=action { repository.editEntry(id,title,amount,from,to,timestamp) }
+    fun remove(entry:CashEntry)=action { repository.removeEntry(entry) }
 }

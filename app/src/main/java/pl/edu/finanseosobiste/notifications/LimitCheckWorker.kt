@@ -3,7 +3,6 @@ package pl.edu.finanseosobiste.notifications
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import pl.edu.finanseosobiste.data.AppDatabase
 import pl.edu.finanseosobiste.util.BudgetLimitCalculator
 import pl.edu.finanseosobiste.util.LimitStatus
 
@@ -14,13 +13,12 @@ class LimitCheckWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            val dao = AppDatabase.getInstance(applicationContext).budgetDao()
+            val repository = (applicationContext as pl.edu.finanseosobiste.FinanseApplication).repository
             val notificationHelper = NotificationHelper(applicationContext)
-            val startOfMonth = BudgetLimitCalculator.getStartOfCurrentMonthMillis()
-            val config = pl.edu.finanseosobiste.data.BudgetRepository(dao).getBudgetConfig()
+            val config = repository.getBudgetConfig()
             val threshold = config.warningThresholdPercent
 
-            val summaries = dao.getCategorySummariesSince(startOfMonth)
+            val summaries = repository.getAllCategorySummaries()
             for (summary in summaries) {
                 val eval = BudgetLimitCalculator.evaluateLimit(
                     spent = summary.totalSpent,
@@ -36,8 +34,8 @@ class LimitCheckWorker(
                 }
             }
 
-            if (config.totalMonthlyLimit > 0.0) {
-                val totalSpent = dao.getTotalSpentSince(startOfMonth)
+            if (config.totalMonthlyLimit > 0L) {
+                val totalSpent = repository.getTotalSpentThisMonth()
                 val globalEval = BudgetLimitCalculator.evaluateLimit(
                     spent = totalSpent,
                     limit = config.totalMonthlyLimit,

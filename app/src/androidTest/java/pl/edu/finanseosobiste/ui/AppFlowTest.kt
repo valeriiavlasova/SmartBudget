@@ -22,7 +22,7 @@ class AppFlowTest {
         if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
   val before=java.io.ByteArrayOutputStream().also { DataFiles.backup(context,it) }.toByteArray()
   val prefs=AppSettings.preferences(context)
-  prefs.edit().putString("language","en").commit()
+  prefs.edit().putBoolean("professor_v2_seen",true).putString("language","en").commit()
   var scenario:ActivityScenario<MainActivity>?=null
   try {
    scenario=ActivityScenario.launch(MainActivity::class.java)
@@ -36,7 +36,7 @@ class AppFlowTest {
    onView(withText(R.string.goals)).check(matches(isDisplayed()))
    onView(withContentDescription("More options")).perform(click())
    onView(withText(R.string.finance_title)).inRoot(androidx.test.espresso.matcher.RootMatchers.isPlatformPopup()).perform(click())
-   onView(withText(R.string.finance_income)).perform(click())
+   onView(withText(R.string.finance_income)).perform(scrollTo(),click())
    onView(withHint(R.string.plan_name)).perform(replaceText("Audit income"),closeSoftKeyboard())
    onView(withHint(R.string.hint_expense_amount)).perform(replaceText("10.20"),closeSoftKeyboard())
    onView(withText(R.string.btn_save)).perform(click())

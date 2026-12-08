@@ -29,7 +29,7 @@ class MintBarRenderer(private val chart: BarChart, animator: ChartAnimator, hand
         val entry=set.getEntryForIndex(if(selectedIndex in 0 until set.entryCount) selectedIndex else set.entryCount-1)
         if(entry.y<=0f) return
         val point=chart.getTransformer(set.axisDependency).getPixelForValues(entry.x,entry.y)
-        val label=MintUi.money(entry.y.toDouble())
+        val label=MintUi.money(entry.data as Long)
         paint.textSize=11*density; paint.typeface=android.graphics.Typeface.DEFAULT_BOLD
         val width=paint.measureText(label)+16*density
         val left=(point.x.toFloat()-width/2).coerceIn(0f,(chart.width-width).coerceAtLeast(0f))

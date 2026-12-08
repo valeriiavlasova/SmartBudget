@@ -37,7 +37,7 @@ class BudgetDaoTest {
             CategoryEntity(
                 name = "Jedzenie",
                 colorHex = "#4CAF50",
-                monthlyLimit = 1000.0
+                monthlyLimit = 100000L
             )
         )
 
@@ -45,7 +45,7 @@ class BudgetDaoTest {
         budgetDao.insertExpense(
             ExpenseEntity(
                 title = "Zakupy 1",
-                amount = 300.0,
+                amount = 30000L,
                 categoryId = categoryId,
                 timestamp = now
             )
@@ -53,7 +53,7 @@ class BudgetDaoTest {
         budgetDao.insertExpense(
             ExpenseEntity(
                 title = "Zakupy 2",
-                amount = 550.0,
+                amount = 55000L,
                 categoryId = categoryId,
                 timestamp = now
             )
@@ -62,28 +62,28 @@ class BudgetDaoTest {
         val summaries = budgetDao.getCategorySummariesSince(now - 60_000L)
         assertEquals(1, summaries.size)
         assertEquals("Jedzenie", summaries[0].categoryName)
-        assertEquals(850.0, summaries[0].totalSpent, 0.001)
-        assertEquals(1000.0, summaries[0].monthlyLimit, 0.001)
+        assertEquals(85000L, summaries[0].totalSpent)
+        assertEquals(100000L, summaries[0].monthlyLimit)
     }
 
     @Test
     fun repeatedPaymentConfirmationRecordsOnlyOneExpense() = runBlocking {
-        val category = budgetDao.insertCategory(CategoryEntity(name="Bills", colorHex="#000000", monthlyLimit=500.0))
-        budgetDao.addRecurring(RecurringPayment(title="Rent", amount=100.0, categoryId=category,
+        val category = budgetDao.insertCategory(CategoryEntity(name="Bills", colorHex="#000000", monthlyLimit=50000L))
+        budgetDao.addRecurring(RecurringPayment(title="Rent", amount=10000L, categoryId=category,
             nextDate="2026-11-01", frequency=1, anchorDay=1))
         val id = database.openHelper.readableDatabase.query("SELECT id FROM recurring_payments").use {
             it.moveToFirst(); it.getLong(0)
         }
-        val payment = RecurringPayment(id, "Rent", 100.0, category, "2026-11-01", 1, 1)
+        val payment = RecurringPayment(id, "Rent", 10000L, category, "2026-11-01", 1, 1)
         assertEquals(true, budgetDao.recordPayment(payment, "2026-12-01", 1000L))
         assertEquals(false, budgetDao.recordPayment(payment, "2026-12-01", 1000L))
-        assertEquals(100.0, budgetDao.getTotalSpentSince(0), 0.001)
+        assertEquals(10000L, budgetDao.getTotalSpentSince(0))
     }
 
     @Test
     fun missingRowsDoNotReportMoneyChanges() = runBlocking {
-        assertEquals(0, budgetDao.contribute(999, 10.0))
+        assertEquals(0, budgetDao.contribute(999, 1000L))
         assertEquals(0, budgetDao.deleteExpenseById(999))
-        assertEquals(0, budgetDao.updateExpense(ExpenseEntity(999, "Missing", 10.0, 999)))
+        assertEquals(0, budgetDao.updateExpense(ExpenseEntity(999, "Missing", 1000L, 999)))
     }
 }

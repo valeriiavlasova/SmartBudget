@@ -7,7 +7,9 @@
 
     <application
         android:name=".FinanseApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_wallet"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_wallet"

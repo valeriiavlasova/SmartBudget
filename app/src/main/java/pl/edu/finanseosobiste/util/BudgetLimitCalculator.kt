@@ -13,10 +13,10 @@ enum class LimitStatus {
 }
 
 data class LimitEvaluation(
-    val spent: Double,
-    val limit: Double,
+    val spent: Long,
+    val limit: Long,
     val percentage: Int,
-    val remaining: Double,
+    val remaining: Long,
     val status: LimitStatus
 )
 
@@ -28,30 +28,30 @@ object BudgetLimitCalculator {
     const val DEFAULT_WARNING_THRESHOLD = 80
 
     fun evaluateLimit(
-        spent: Double,
-        limit: Double,
+        spent: Long,
+        limit: Long,
         warningThresholdPercent: Int = DEFAULT_WARNING_THRESHOLD
     ): LimitEvaluation {
-        require(spent.isFinite() && limit.isFinite())
+        require(spent >= 0L && limit in 0..Money.MAX_MINOR)
         require(warningThresholdPercent in 0..100)
-        val safeSpent = spent.coerceAtLeast(0.0)
-        if (limit <= 0.0) {
-            val status = if (safeSpent > 0.0) LimitStatus.EXCEEDED else LimitStatus.SAFE
+        val safeSpent = spent.coerceAtLeast(0L)
+        if (limit <= 0L) {
+            val status = if (safeSpent > 0L) LimitStatus.EXCEEDED else LimitStatus.SAFE
             return LimitEvaluation(
                 spent = safeSpent,
-                limit = 0.0,
-                percentage = if (safeSpent > 0.0) 100 else 0,
+                limit = 0L,
+                percentage = if (safeSpent > 0L) 100 else 0,
                 remaining = -safeSpent,
                 status = status
             )
         }
 
-        val rawPercentage = ((safeSpent / limit) * 100.0).roundToInt()
+        val rawPercentage = Money.percent(safeSpent,limit)
         val remaining = limit - safeSpent
 
         val status = when {
             safeSpent >= limit -> LimitStatus.EXCEEDED
-            safeSpent / limit * 100.0 >= warningThresholdPercent -> LimitStatus.WARNING
+            java.math.BigInteger.valueOf(safeSpent).multiply(java.math.BigInteger.valueOf(100)) >= java.math.BigInteger.valueOf(limit).multiply(java.math.BigInteger.valueOf(warningThresholdPercent.toLong())) -> LimitStatus.WARNING
             else -> LimitStatus.SAFE
         }
 
@@ -64,14 +64,14 @@ object BudgetLimitCalculator {
         )
     }
 
-    fun validateExpenseInput(title: String, amountText: String): Double? {
+    fun validateExpenseInput(title: String, amountText: String): Long? {
         if (title.trim().isEmpty()) return null
-        return try { Money.parse(amountText)/100.0 } catch (_: IllegalArgumentException) { null } catch (_: ArithmeticException) { null }
+        return try { Money.parse(amountText) } catch (_: IllegalArgumentException) { null } catch (_: ArithmeticException) { null }
     }
 
-    fun formatCurrency(amount: Double): String {
+    fun formatCurrency(amount: Long): String {
         val formatter=java.text.NumberFormat.getNumberInstance(displayLocale).apply { minimumFractionDigits=2; maximumFractionDigits=2 }
-        return formatter.format(amount) + " " + currencyCode
+        return formatter.format(Money.decimal(amount)) + " " + currencyCode
     }
 
     fun formatDate(timestampMillis: Long): String {

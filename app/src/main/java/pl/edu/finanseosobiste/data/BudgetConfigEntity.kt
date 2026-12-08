@@ -7,6 +7,6 @@ import androidx.room.PrimaryKey
 data class BudgetConfigEntity(
     @PrimaryKey
     val id: Int = 1,
-    val totalMonthlyLimit: Double = 3500.0,
+    val totalMonthlyLimit: Long = 350000L,
     val warningThresholdPercent: Int = 80
 )

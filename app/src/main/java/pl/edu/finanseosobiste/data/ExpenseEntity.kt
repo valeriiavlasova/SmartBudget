@@ -21,7 +21,7 @@ data class ExpenseEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val title: String,
-    val amount: Double,
+    val amount: Long,
     val categoryId: Long,
     val timestamp: Long = System.currentTimeMillis(),
     val note: String = "",
